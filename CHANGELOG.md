@@ -1,5 +1,11 @@
 # Changelog
 
+## Version X.Y.Z (YYYY-MM-DD)
+
+- Require Python 3.11
+- Bump GitLab API library to v9
+
+
 ## Version 1.4.0 (2023-02-28)
 
 - Retry exporting GitLab objects for `export_retry_count` times before exiting with error.

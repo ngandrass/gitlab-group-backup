@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 import logging
 import os
+import threading
 import time
 
 import gitlab
@@ -72,7 +73,13 @@ class GitLabGroupBackup:
         CFG.add_config_values(CLI.parse_args())
         CFG.parse_config_file()
 
-        logging.basicConfig(encoding="utf-8", level=CFG.get("loglevel"), format='%(asctime)s [%(levelname)s] [%(threadName)s]: %(message)s')
+        threading.current_thread().name = 'main'
+        logging.basicConfig(
+            encoding="utf-8",
+            level=CFG.get("loglevel"),
+            format='%(asctime)s %(levelname)-7s [%(threadName)-5s] %(message)s',
+            datefmt='%Y-%m-%d %H:%M:%S'
+        )
         LOG.debug(f"Config: {CFG.CONFIG}")
         LOG.debug(f"GitLab Group Backup version: {self.VERSION}")
 
@@ -93,8 +100,9 @@ class GitLabGroupBackup:
             else:
                 self._do_full_backup(group_ids)
 
-            for job in as_completed(self.jobs):
+            for done, job in enumerate(as_completed(self.jobs), start=1):
                 job.result()  # Re-raises errors of failed jobs
+                LOG.info(f"Progress: {done}/{len(self.jobs)} ({done / len(self.jobs):.0%}) exports finished")
         finally:
             self.pool.shutdown(cancel_futures=True)  # Drops queued jobs on failure
 
@@ -149,7 +157,7 @@ class GitLabGroupBackup:
 
         # Queue backups of all groups and their projects
         for group in [root_group] + subgroups:
-            LOG.info(f"↧ Starting backup of group: {group.full_name} (ID: {group.id}) - {group.web_url}")
+            LOG.info(f"Group {group.full_path} (ID {group.id}): queuing backup - {group.web_url}")
             filestore_path = os.path.join(self._get_output_path(), group.full_path)
             os.makedirs(filestore_path, exist_ok=True)
 
@@ -161,6 +169,7 @@ class GitLabGroupBackup:
         """
         Creates a backup of the metadata of the given group
         """
+        name = f"Group {group.full_path} (ID {group.id})"
         export_try = 0
         while export_try < CFG.get('export_retry_count'):
             export_try += 1
@@ -169,22 +178,21 @@ class GitLabGroupBackup:
                 time.sleep(CFG.get('group_backup_backoff_sec'))
                 backup_file = os.path.join(filestore_path, f"group_{group.path}_{group.id}_{self.backup_date_str}.tar.gz")
                 with open(backup_file, 'wb') as f:
-                    LOG.info(f"  ↳ Group metadata export finished. Writing group backup to: {backup_file}")
+                    LOG.info(f"{name}: writing {backup_file}")
                     export.download(streamed=True, action=f.write)
                     break
             except Exception as e:
                 if export_try == CFG.get('export_retry_count'):
-                    LOG.error(f"  ↳ Group metadata export failed (Try {export_try}/{CFG.get('export_retry_count')}). Exiting ...")
+                    LOG.error(f"{name}: export failed (try {export_try}/{CFG.get('export_retry_count')}): {e}, exiting")
                     raise SystemExit(f"Exited with error: {e}")
                 else:
-                    LOG.info(f"  ↳ Group metadata export failed (Try {export_try}/{CFG.get('export_retry_count')}). Retrying ...")
+                    LOG.warning(f"{name}: export failed (try {export_try}/{CFG.get('export_retry_count')}): {e}, retrying ...")
 
     def _backup_project(self, project, target_dir) -> None:
         """
         Creates a backup of the given project
         """
-        LOG.info(f"  ↳ Backing up project: {project.name} (ID: {project.id}) - {project.web_url}")
-
+        name = f"Project {project.path_with_namespace} (ID {project.id})"
         export_try = 0
         while export_try < CFG.get('export_retry_count'):
             export_try += 1
@@ -194,24 +202,23 @@ class GitLabGroupBackup:
 
                 # Wait for export to finish
                 export.refresh()
-                LOG.info("    ↳ Export started. Waiting for completion...")
+                LOG.info(f"{name}: export started - {project.web_url}")
                 while export.export_status != 'finished':
                     time.sleep(1)
                     export.refresh()
-                LOG.info("    ↳ Export finished.")
 
                 # Download the exported archive
                 backup_file = os.path.join(target_dir, f"{project.path}_{project.id}_{self.backup_date_str}.tar.gz")
                 with open(backup_file, 'wb') as f:
-                    LOG.info(f"    ↳ Writing project backup to: {backup_file}")
+                    LOG.info(f"{name}: writing {backup_file}")
                     export.download(streamed=True, action=f.write)
                     break
             except Exception as e:
                 if export_try == CFG.get('export_retry_count'):
-                    LOG.error(f"    ↳ Project export failed (Try {export_try}/{CFG.get('export_retry_count')}). Exiting ...")
+                    LOG.error(f"{name}: export failed (try {export_try}/{CFG.get('export_retry_count')}): {e}, exiting")
                     raise SystemExit(f"Exited with error: {e}")
                 else:
-                    LOG.info(f"    ↳ Project export failed (Try {export_try}/{CFG.get('export_retry_count')}). Retrying ...")
+                    LOG.warning(f"{name}: export failed (try {export_try}/{CFG.get('export_retry_count')}): {e}, retrying ...")
 
 
 if __name__ == "__main__":

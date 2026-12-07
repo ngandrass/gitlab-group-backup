@@ -23,6 +23,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 import logging
 import os
@@ -57,6 +58,12 @@ class GitLabGroupBackup:
         self.backup_date_str = datetime.today().strftime('%Y-%m-%d_%H%M%S')
         """ Fixed date string for this backup """
 
+        self.pool = None
+        """ Thread pool executing all export jobs """
+
+        self.jobs = []
+        """ Futures of all submitted export jobs """
+
     def main(self) -> None:
         """
         Main program routine
@@ -65,7 +72,7 @@ class GitLabGroupBackup:
         CFG.add_config_values(CLI.parse_args())
         CFG.parse_config_file()
 
-        logging.basicConfig(encoding="utf-8", level=CFG.get("loglevel"), format='%(asctime)s [%(levelname)s]: %(message)s')
+        logging.basicConfig(encoding="utf-8", level=CFG.get("loglevel"), format='%(asctime)s [%(levelname)s] [%(threadName)s]: %(message)s')
         LOG.debug(f"Config: {CFG.CONFIG}")
         LOG.debug(f"GitLab Group Backup version: {self.VERSION}")
 
@@ -78,11 +85,18 @@ class GitLabGroupBackup:
         # Create backups
         group_ids = CFG.get('group_id')
         LOG.info(f"Backing up the following group(s): {group_ids}")
-        if type(group_ids) == list:
-            for group_id in group_ids:
-                self._do_full_backup(group_id)
-        else:
-            self._do_full_backup(group_ids)
+        self.pool = ThreadPoolExecutor(max_workers=CFG.get('parallel_jobs'), thread_name_prefix='job')
+        try:
+            if type(group_ids) == list:
+                for group_id in group_ids:
+                    self._do_full_backup(group_id)
+            else:
+                self._do_full_backup(group_ids)
+
+            for job in as_completed(self.jobs):
+                job.result()  # Re-raises errors of failed jobs
+        finally:
+            self.pool.shutdown(cancel_futures=True)  # Drops queued jobs on failure
 
         LOG.info(f"Finished backup of all groups")
 
@@ -133,20 +147,20 @@ class GitLabGroupBackup:
         for subgroup in root_group.descendant_groups.list(get_all=True):
             subgroups.append(self.GitLab.groups.get(subgroup.id))
 
-        # Backup groups
+        # Queue backups of all groups and their projects
         for group in [root_group] + subgroups:
-            self._backup_group(group)
+            LOG.info(f"↧ Starting backup of group: {group.full_name} (ID: {group.id}) - {group.web_url}")
+            filestore_path = os.path.join(self._get_output_path(), group.full_path)
+            os.makedirs(filestore_path, exist_ok=True)
 
-    def _backup_group(self, group) -> None:
-        """
-        Creates a backup of a given group and triggers backups of all contained projects
-        """
-        # Create backup target
-        LOG.info(f"↧ Starting backup of group: {group.full_name} (ID: {group.id}) - {group.web_url}")
-        filestore_path = os.path.join(self._get_output_path(), group.full_path)
-        os.makedirs(filestore_path, exist_ok=True)
+            self.jobs.append(self.pool.submit(self._backup_group, group, filestore_path))
+            for project in group.projects.list(get_all=True):
+                self.jobs.append(self.pool.submit(self._backup_project, self.GitLab.projects.get(project.id), filestore_path))
 
-        # Export group settings
+    def _backup_group(self, group, filestore_path) -> None:
+        """
+        Creates a backup of the metadata of the given group
+        """
         export_try = 0
         while export_try < CFG.get('export_retry_count'):
             export_try += 1
@@ -164,12 +178,6 @@ class GitLabGroupBackup:
                     raise SystemExit(f"Exited with error: {e}")
                 else:
                     LOG.info(f"  ↳ Group metadata export failed (Try {export_try}/{CFG.get('export_retry_count')}). Retrying ...")
-
-        # Backup group projects
-        for project in group.projects.list(get_all=True):
-            self._backup_project(self.GitLab.projects.get(project.id), filestore_path)
-
-        LOG.info(f"↥ Finished processing of group: {group.full_name} (ID: {group.id}) - {group.web_url}")
 
     def _backup_project(self, project, target_dir) -> None:
         """

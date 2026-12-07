@@ -6,6 +6,7 @@ Creates full backups of a GitLab group including its subgroups and all projects 
   - One backup file per repository, allowing selective restoring via the GitLab web interface or API
   - Repositories are stores as [git bundles](https://git-scm.com/docs/git-bundle), allowing to restore data independent
     of GitLab.
+  - Runs multiple exports in parallel (configurable, default: 3)
   - Handles rate-limiting of GitLab API
   - Supports private groups
   - Works with personal and group access tokens
@@ -16,7 +17,7 @@ Creates full backups of a GitLab group including its subgroups and all projects 
 Usage example: `./main.py --gitlab-url=https://gitlab.com --access-token=0123456789ABCDEF --group-id=42`
 
 ```text
-usage: main.py [-h] [-s] [-o OUTPUT_DIR] -u GITLAB_URL -g GROUP_ID -t ACCESS_TOKEN
+usage: main.py [-h] [-s] [-o OUTPUT_DIR] -u GITLAB_URL -g GROUP_ID -t ACCESS_TOKEN [-j PARALLEL_JOBS]
 
 options:
   -h, --help            show this help message and exit
@@ -31,6 +32,8 @@ options:
                         be passed by repeating this argument.
   -t ACCESS_TOKEN, --access-token ACCESS_TOKEN
                         GitLab API access token
+  -j PARALLEL_JOBS, --parallel-jobs PARALLEL_JOBS
+                        Maximum number of exports to run in parallel
 ```
 
 See also: `./main.py --help`

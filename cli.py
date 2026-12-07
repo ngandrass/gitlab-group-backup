@@ -70,6 +70,13 @@ class CLI:
             help="GitLab API access token"
         )
 
+        self.parser.add_argument("-j", "--parallel-jobs",
+            type=int,
+            required=False,
+            default=3,
+            help="Maximum number of exports to run in parallel"
+        )
+
     def parse_args(self) -> dict:
         """
         Parses CLI arguments

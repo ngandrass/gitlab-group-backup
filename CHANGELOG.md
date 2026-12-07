@@ -2,6 +2,7 @@
 
 ## Version X.Y.Z (YYYY-MM-DD)
 
+- Run up to `--parallel-jobs` (default: 3) group / project exports in parallel
 - Require Python 3.11
 - Bump GitLab API library to v9
 - Renovate Dockerfile and use python:3.15-alpine as a base image

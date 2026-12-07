@@ -1,6 +1,6 @@
 # Changelog
 
-## Version X.Y.Z (YYYY-MM-DD)
+## Version 1.5.0 (2026-12-07)
 
 - Run up to `--parallel-jobs` (default: 3) group / project exports in parallel
 - Log progress of exports

@@ -47,7 +47,7 @@ class GitLabGroupBackup:
     """
 
     def __init__(self):
-        self.VERSION = (1, 4, 0)
+        self.VERSION = (1, 5, 0)
         """ Current semantic version number """
 
         self.GitLab = None

@@ -4,6 +4,7 @@
 
 - Require Python 3.11
 - Bump GitLab API library to v9
+- Renovate Dockerfile and use python:3.15-alpine as a base image
 
 
 ## Version 1.4.0 (2023-02-28)
